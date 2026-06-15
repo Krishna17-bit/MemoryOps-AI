@@ -174,21 +174,15 @@ streamlit run app.py
 python example_agent_integration.py
 ```
 
----
-
-## Quick demo
-
-1. Run the app.
-2. Open **Memory Inbox**.
-3. Select **Use sample agent logs**.
-4. Click **Extract candidate memories**.
-5. Approve useful memories.
-6. Open **Memory Store** to inspect approved memories.
-7. Open **Conflict Center** to inspect duplicates/conflicts.
-8. Open **Retrieval Playground** and search a task query.
-9. Open **Policy Center** to inspect forgetting/safety policies.
-10. Open **Evaluation Lab** and run memory tests.
-11. Open **Export Center** to download an audit pack.
+### 5. Running with Docker Compose (FastAPI, Streamlit, and PostgreSQL)
+If you have Docker and Docker Compose installed, you can boot up the entire stack (FastAPI server, Streamlit dashboard, and a PostgreSQL database) in a single command:
+```bash
+# Start all containers in background
+docker-compose up --build -d
+```
+* The FastAPI server will be available at `http://localhost:8000` (Swagger docs at `/docs`).
+* The Streamlit control panel will be available at `http://localhost:8501`.
+* Seeding: The server automatically seeds a default organization and a developer key `memoryops_dev_key_123456` in PostgreSQL/SQLite on boot.
 
 ---
 
@@ -196,27 +190,30 @@ python example_agent_integration.py
 
 ```text
 MemoryOps-AI/
-├── app.py
+├── app.py                      # Streamlit Admin Panel & Control Dashboard
+├── Dockerfile                  # Production multi-stage Docker build config
+├── docker-compose.yml          # Orchestration for FastAPI, Streamlit, & Postgres
 ├── README.md
-├── requirements.txt
+├── requirements.txt            # Python dependencies (incl. sqlalchemy, psycopg2, fastapi)
 ├── .env.example
 ├── .gitignore
-├── run_windows.bat
-├── run_mac_linux.sh
-├── sample_data/
-│   ├── agent_logs.txt
-│   ├── memory_eval_cases.json
-│   └── memory_policies.json
+├── .dockerignore
+├── example_agent_integration.py# End-to-end Python SDK verification script
+├── sdk_js/                     # Node.js / TypeScript Client SDK
+│   ├── index.ts
+│   └── package.json
 ├── src/
 │   ├── __init__.py
-│   ├── models.py
-│   ├── memory_engine.py
-│   ├── memory_graph.py
-│   ├── storage.py
-│   ├── reporting.py
-│   └── ui_styles.py
+│   ├── models.py               # Pydantic schemas (Org, Workspace, Keys, Records)
+│   ├── auth.py                 # SHA-256 API key authentication middleware
+│   ├── db_adapter.py           # Database-agnostic adapter (SQLite / PostgreSQL)
+│   ├── consolidation.py        # Workspace memory compaction/summarization module
+│   ├── memory_engine.py        # Semantic vector retrieval & heuristic classifications
+│   ├── memory_graph.py         # Candidate extraction LangGraph node logic
+│   ├── reporting.py            # Markdown summary & export ZIP generators
+│   └── ui_styles.py            # Premium dark-glass indigo dashboard stylesheet
 └── outputs/
-    ├── memoryops.db
+    ├── memoryops.db            # Local SQLite database (when not running Postgres)
     └── memoryops_export_pack.zip
 ```
 
@@ -224,24 +221,21 @@ MemoryOps-AI/
 
 ## Roadmap
 
-- FastAPI server mode
-- OpenAPI schema
-- FAISS/Chroma semantic retrieval
-- Postgres backend
-- workspace/team memory
-- role-based approvals
-- Slack/Jira/GitHub connectors
-- agent SDK
-- memory compression
-- automatic memory decay
-- semantic contradiction detection
-- hosted dashboard
-- Docker deployment
-- enterprise policy templates
+- [x] FastAPI server mode & OpenAPI schema docs
+- [x] SQLite & PostgreSQL backend adapters
+- [x] Organization/workspace multi-tenancy isolation
+- [x] Auth and API Key scoped permissions
+- [x] Vector/Semantic retrieval with cosine similarity
+- [x] Python and TypeScript SDKs
+- [x] Memory compression and compaction consolidation
+- [x] Docker and Docker-Compose containerization setup
+- [ ] Slack/Jira/GitHub connectors
+- [ ] Automatic timed memory decay decay
+- [ ] Semantic contradiction detection agent nodes
+- [ ] Hosted multi-tenant cloud dashboard
 
 ---
 
-## Safety
-- Sensitive memories should require human approval.
-- Local heuristic detection is not a legal/compliance guarantee.
-- Production deployment should use access control, encryption, and retention policies.
+## Safety & Compliance
+- Sensitive memories (detected by local scans) require human reviewer approval inside the inbox.
+- Local heuristics are not a strict legal guarantee; production setups should enforce TLS encryption, DB access controls, and strict workspace isolation.

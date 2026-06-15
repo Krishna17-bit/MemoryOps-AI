@@ -268,6 +268,8 @@ def candidate_to_memory(candidate: MemoryCandidate, notes: str='') -> MemoryReco
     emb = get_embedding(candidate.text)
     
     return MemoryRecord(
+        org_id=candidate.org_id,
+        workspace_id=candidate.workspace_id,
         text=candidate.text,
         subject=candidate.subject,
         project=candidate.project,

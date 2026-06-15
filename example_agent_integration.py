@@ -7,15 +7,16 @@ def run_demo():
     print("MemoryOps AI Agent Integration & SDK Demonstration")
     print("==================================================\n")
     
-    # 1. Initialize client
-    client = MemoryOpsClient("http://127.0.0.1:8000")
+    # 1. Initialize client with the default development API Key
+    client = MemoryOpsClient("http://127.0.0.1:8000", api_key="memoryops_dev_key_123456")
     
     # Check if server is running
     try:
         health = client.check_health()
         print(f"[*] MemoryOps Server is ONLINE: {health}\n")
-    except Exception:
-        print("[!] MemoryOps Server is OFFLINE. Please run `uvicorn src.server:app --port 8000` first.")
+    except Exception as e:
+        print(f"[!] MemoryOps Server is OFFLINE. Error: {e}")
+        print("[!] Please run `uvicorn src.server:app --port 8000` first.")
         print("[*] Exiting demo early.")
         sys.exit(1)
 
@@ -49,9 +50,7 @@ def run_demo():
         print("")
 
     # 3. Simulate human-in-the-loop approval of one candidate
-    # (Since candidates are stored in SQLite, we can approve them programmatically)
-    # Let's list outstanding candidates first
-    pending = client.list_candidates()
+    pending = client.list_candidates("Helios")
     if pending:
         target_cand = pending[0]
         print(f"[2] Simulating human approval of candidate: {target_cand['candidate_id']}")
@@ -71,9 +70,14 @@ def run_demo():
     )
     print(f"Stored Direct Memory: {direct_mem['memory_id']}\n")
 
-    # 5. Retrieve memory context for an agent query
+    # 5. Trigger Memory Consolidation/Compaction
+    print("[4] Triggering Memory Consolidation/Compaction for project 'Helios'...")
+    consolidation_res = client.consolidate_memories("Helios")
+    print(f"Compaction worker output: {consolidation_res}\n")
+
+    # 6. Retrieve memory context for an agent query
     query = "What should I know about Helios project design constraints and databases?"
-    print(f"[4] Simulating Agent Retrieval Playground...")
+    print(f"[5] Simulating Agent Retrieval Playground...")
     print(f"Query: \"{query}\"\n")
     
     retrieved = client.retrieve_memories(query, project="Helios", top_k=5)
@@ -83,8 +87,8 @@ def run_demo():
         print(f"    relevance score: {r['score']:.3f} | reason: {r['reason']}")
     print("")
 
-    # 6. Inject memories into system prompt context
-    print("[5] Preparing context for LLM Chat Prompt injection:")
+    # 7. Inject memories into system prompt context
+    print("[6] Preparing context for LLM Chat Prompt injection:")
     context_lines = []
     for r in retrieved:
         context_lines.append(f"- [{r['memory_type'].upper()}] {r['text']}")

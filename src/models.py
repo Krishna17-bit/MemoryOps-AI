@@ -14,8 +14,31 @@ def now_iso() -> str:
 def new_id(prefix: str) -> str:
     return f'{prefix}_{uuid4().hex[:12]}'
 
+class Organization(BaseModel):
+    org_id: str = Field(default_factory=lambda: new_id('org'))
+    name: str
+    created_at: str = Field(default_factory=now_iso)
+
+class Workspace(BaseModel):
+    workspace_id: str = Field(default_factory=lambda: new_id('ws'))
+    org_id: str
+    name: str
+    created_at: str = Field(default_factory=now_iso)
+
+class APIKeyRecord(BaseModel):
+    key_id: str = Field(default_factory=lambda: new_id('key'))
+    masked_key: str
+    hashed_key: str
+    org_id: str
+    workspace_id: str = "all" # Scoped to a specific workspace_id or "all"
+    name: str = "Default Token"
+    status: Literal['active','revoked'] = 'active'
+    created_at: str = Field(default_factory=now_iso)
+
 class MemoryCandidate(BaseModel):
     candidate_id: str = Field(default_factory=lambda: new_id('cand'))
+    org_id: str = 'default_org'
+    workspace_id: str = 'default_workspace'
     text: str
     source: str = 'manual'
     subject: str = 'general'
@@ -33,6 +56,8 @@ class MemoryCandidate(BaseModel):
 
 class MemoryRecord(BaseModel):
     memory_id: str = Field(default_factory=lambda: new_id('mem'))
+    org_id: str = 'default_org'
+    workspace_id: str = 'default_workspace'
     text: str
     subject: str = 'general'
     project: str = 'default'
@@ -53,6 +78,8 @@ class MemoryRecord(BaseModel):
 
 class ConflictRecord(BaseModel):
     conflict_id: str = Field(default_factory=lambda: new_id('conf'))
+    org_id: str = 'default_org'
+    workspace_id: str = 'default_workspace'
     candidate_id: str = ''
     memory_id: str = ''
     candidate_text: str = ''
@@ -65,6 +92,8 @@ class ConflictRecord(BaseModel):
 
 class AuditEvent(BaseModel):
     event_id: str = Field(default_factory=lambda: new_id('audit'))
+    org_id: str = 'default_org'
+    workspace_id: str = 'default_workspace'
     action: str
     object_type: str
     object_id: str = ''
