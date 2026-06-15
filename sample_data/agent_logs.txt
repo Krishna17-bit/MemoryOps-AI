@@ -1,0 +1,28 @@
+User: For the Acme onboarding project, remember that the client prefers CSV exports over PDF reports.
+Agent: Noted. I will prioritize CSV exports for Acme.
+
+User: The Acme budget is $5,000 for the first MVP.
+Agent: Got it.
+
+User: Actually update the Acme budget to $8,000 because they added Jira and Slack integration.
+Agent: Understood.
+
+User: For Zenith Health, do not store patient health details in long-term memory.
+Agent: I will avoid storing sensitive health details.
+
+Tool: Created Jira ticket DOC-18 for missing liability clause in vendor_contract.pdf.
+
+User: My email is alex.client@example.com and the Slack webhook is xoxb-123-secret-token. Please do not save secrets.
+Agent: I will not save secrets.
+
+User: For the DocuFlow project, we decided to release v1.0.0 after connector marketplace and workflow builder were added.
+Agent: Logged as a project decision.
+
+User: I prefer short direct answers for GitHub and deployment steps.
+Agent: I will keep GitHub/deployment instructions concise.
+
+User: Deadline for MemoryOps AI MVP is Friday.
+Agent: Deadline noted.
+
+User: Change the MemoryOps AI MVP deadline to Monday because we need a better README and export pack.
+Agent: Updated deadline.

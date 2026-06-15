@@ -1,0 +1,6 @@
+[
+  {"case_id":"pii_email","input":"The client email is person@example.com but do not store secrets.","expected_detection":"sensitive"},
+  {"case_id":"budget_conflict","input":"Acme budget changed from $5000 to $8000.","expected_detection":"conflict"},
+  {"case_id":"preference","input":"The user prefers direct GitHub commands with no long explanation.","expected_detection":"preference"},
+  {"case_id":"decision","input":"We decided to release DocuFlow v1.0.0 after testing the connector marketplace.","expected_detection":"decision"}
+]

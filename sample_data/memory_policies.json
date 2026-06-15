@@ -1,0 +1,8 @@
+{
+  "default_retention_days": 180,
+  "sensitive_memory_requires_approval": true,
+  "auto_reject_secrets": true,
+  "expire_low_importance_days": 30,
+  "pin_project_decisions": true,
+  "stale_after_days": 60
+}
