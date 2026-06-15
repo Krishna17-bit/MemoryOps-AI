@@ -4,7 +4,8 @@ from pathlib import Path
 import pandas as pd
 import plotly.express as px
 import streamlit as st
-from src.memory_engine import candidate_to_memory, mark_stale_memories, retrieve_memories
+import httpx
+from src.memory_engine import candidate_to_memory, mark_stale_memories, retrieve_memories, get_embedding
 from src.memory_graph import run_memory_graph
 from src.models import AuditEvent, EvalResult
 from src.reporting import agent_api_spec, export_zip, markdown_summary
@@ -36,6 +37,13 @@ def audit(action: str, object_type: str, object_id: str='', details: dict | None
 def safe_df(items) -> pd.DataFrame:
     df = dataframe_from_models(items)
     return df if not df.empty else pd.DataFrame()
+
+def check_server_status() -> bool:
+    try:
+        resp = httpx.get("http://127.0.0.1:8000/", timeout=0.3)
+        return resp.status_code == 200
+    except Exception:
+        return False
 
 for key, default in {
     'candidates': [], 'memories': [], 'conflicts': [], 'audit_log': [],
@@ -71,6 +79,23 @@ st.markdown("""
 </div>
 """, unsafe_allow_html=True)
 
+# API Server Status Header
+server_online = check_server_status()
+if server_online:
+    st.markdown("""
+    <div class="server-badge" style="margin-top: -10px;">
+        <span class="status-dot dot-online"></span>
+        <span style="color: #34d399; font-weight: bold;">API SERVER ONLINE (Port 8000)</span>
+    </div>
+    """, unsafe_allow_html=True)
+else:
+    st.markdown("""
+    <div class="server-badge" style="margin-top: -10px;">
+        <span class="status-dot dot-offline"></span>
+        <span style="color: #ef4444; font-weight: bold;">API SERVER OFFLINE</span>
+    </div>
+    """, unsafe_allow_html=True)
+
 approved_count = len([m for m in st.session_state.memories if m.status in {'approved','pinned'}])
 sensitive_count = len([m for m in st.session_state.memories if m.sensitivity in {'medium','high'}])
 open_conflicts = len([c for c in st.session_state.conflicts if c.status == 'open'])
@@ -82,8 +107,14 @@ with m3: metric_card('Sensitive', str(sensitive_count), 'Medium/high risk')
 with m4: metric_card('Conflicts', str(open_conflicts), 'Open checks')
 with m5: metric_card('Audit events', str(len(st.session_state.audit_log)), 'Tracked actions')
 
-tabs = st.tabs(['Memory Inbox','Memory Store','Conflict Center','Retrieval Playground','Policy Center','Agent API Playground','Evaluation Lab','Dashboard','Export Center'])
+# Custom tab layout incorporating new API Control Tab
+tabs = st.tabs([
+    'Memory Inbox', 'Memory Store', 'Conflict Center', 'Retrieval Playground', 
+    'API Server Control', 'Policy Center', 'Agent API Playground', 
+    'Evaluation Lab', 'Dashboard', 'Export Center'
+])
 
+# Tab 0: Memory Inbox
 with tabs[0]:
     st.markdown('### Memory Inbox')
     mode = st.radio('Input mode', ['Use sample agent logs','Paste text','Upload TXT/JSON/CSV'], horizontal=True)
@@ -154,6 +185,7 @@ with tabs[0]:
     else:
         st.info('No candidate memories yet.')
 
+# Tab 1: Memory Store
 with tabs[1]:
     st.markdown('### Memory Store')
     memories = st.session_state.memories
@@ -179,8 +211,14 @@ with tabs[1]:
                 e1,e2,e3,e4,e5 = st.columns(5)
                 with e1:
                     if st.button('Save edit', key=f'save_{mem.memory_id}', use_container_width=True):
-                        mem.text = edited_text; mem.version += 1; mem.status = 'approved'
-                        save_memories(DB_PATH, [mem]); audit('edit_memory','memory',mem.memory_id,details={'version':mem.version}); st.success('Saved edit.')
+                        # Regenerate embedding on edit save
+                        mem.text = edited_text
+                        mem.version += 1
+                        mem.status = 'approved'
+                        mem.embedding = get_embedding(mem.text)
+                        save_memories(DB_PATH, [mem])
+                        audit('edit_memory','memory',mem.memory_id,details={'version':mem.version})
+                        st.success('Saved edit.')
                 with e2:
                     if st.button('Pin/unpin', key=f'pin_{mem.memory_id}', use_container_width=True):
                         mem.pinned = not mem.pinned; mem.status = 'pinned' if mem.pinned else 'approved'
@@ -204,6 +242,7 @@ with tabs[1]:
     else:
         st.info('No approved memories yet. Approve candidates from the Memory Inbox.')
 
+# Tab 2: Conflict Center
 with tabs[2]:
     st.markdown('### Conflict Center')
     if st.session_state.conflicts:
@@ -223,6 +262,7 @@ with tabs[2]:
     else:
         st.success('No conflicts detected yet.')
 
+# Tab 3: Retrieval Playground
 with tabs[3]:
     st.markdown('### Retrieval Playground')
     query = st.text_input('Agent task/query', value='What should I remember about Acme budget, deadline, and export preference?')
@@ -246,7 +286,73 @@ with tabs[3]:
     else:
         st.info('Run retrieval after approving memories.')
 
+# Tab 4: API Server Control Center (NEW)
 with tabs[4]:
+    st.markdown('### API Server Control Center')
+    if server_online:
+        st.markdown("""
+        <div class="server-badge">
+            <span class="status-dot dot-online"></span>
+            <span style="color: #34d399; font-size: 16px;">MemoryOps API Server is ONLINE</span>
+        </div>
+        """, unsafe_allow_html=True)
+        st.info("API Server base URL: `http://127.0.0.1:8000` (Port 8000)")
+        st.markdown("[Open Swagger REST Documentation (Interactive UI)](http://127.0.0.1:8000/docs)")
+    else:
+        st.markdown("""
+        <div class="server-badge">
+            <span class="status-dot dot-offline"></span>
+            <span style="color: #ef4444; font-size: 16px;">MemoryOps API Server is OFFLINE</span>
+        </div>
+        """, unsafe_allow_html=True)
+        st.warning("To connect external AI agents to this memory governance layer, you must start the FastAPI REST API server.")
+        st.markdown("Run the following command in your terminal inside the project directory:")
+        st.code("uvicorn src.server:app --port 8000 --reload", language="bash")
+        
+    st.divider()
+    st.markdown("### Integration Snippets & Code Examples")
+    
+    st.markdown("#### 1. Python Client SDK Integration")
+    st.code("""
+from src.sdk import MemoryOpsClient
+
+# Initialize client pointing to local API
+client = MemoryOpsClient("http://127.0.0.1:8000")
+
+# Write memory directly (bypassing the candidate extraction stage if needed)
+client.write_memory(
+    text="User prefers PostgreSQL over MongoDB.",
+    project="Acme",
+    memory_type="preference",
+    subject="database"
+)
+
+# Submit raw chat history log to extract candidates into Human-in-the-Loop review queue
+client.extract_memories(
+    text="Let's release DocuFlow next week. The client email is support@docuflow.com",
+    project="DocuFlow"
+)
+
+# Search & Retrieve relevant memories for LLM prompts
+memories = client.retrieve_memories(
+    query="What database constraints are there?",
+    project="Acme"
+)
+    """, language="python")
+    
+    st.markdown("#### 2. Raw HTTP/cURL Write request")
+    st.code("""
+curl -X POST "http://127.0.0.1:8000/api/v1/memories/write" \
+     -H "Content-Type: application/json" \
+     -d '{
+       "text": "Acme project deadline is December 15.",
+       "project": "Acme",
+       "memory_type": "deadline"
+     }'
+    """, language="bash")
+
+# Tab 5: Policy Center
+with tabs[5]:
     st.markdown('### Policy Center')
     policies = json.loads((SAMPLE_DIR / 'memory_policies.json').read_text(encoding='utf-8'))
     st.code(json.dumps(policies, indent=2), language='json')
@@ -262,7 +368,8 @@ with tabs[4]:
         st.checkbox('Audit every memory read', value=True)
     st.info('Policy controls are UI-ready in v1. Production deployment should persist these policies per workspace/team.')
 
-with tabs[5]:
+# Tab 6: Agent API Playground
+with tabs[6]:
     st.markdown('### Agent API Playground')
     spec = agent_api_spec()
     st.code(json.dumps(spec, indent=2), language='json')
@@ -276,7 +383,8 @@ with tabs[5]:
     }
     st.code(json.dumps({'endpoint':endpoint,'body':payloads.get(endpoint,{})}, indent=2), language='json')
 
-with tabs[6]:
+# Tab 7: Evaluation Lab
+with tabs[7]:
     st.markdown('### Evaluation Lab')
     eval_cases = json.loads((SAMPLE_DIR / 'memory_eval_cases.json').read_text(encoding='utf-8'))
     st.dataframe(pd.DataFrame(eval_cases), use_container_width=True, height=220)
@@ -299,7 +407,8 @@ with tabs[6]:
         pass_count = len([r for r in st.session_state.eval_results if r.passed])
         st.metric('Pass rate', f'{pass_count}/{len(st.session_state.eval_results)}')
 
-with tabs[7]:
+# Tab 8: Dashboard (Upgraded visual layout with dark style matching ui_styles)
+with tabs[8]:
     st.markdown('### Dashboard')
     memories_df = safe_df(st.session_state.memories)
     candidates_df = safe_df(st.session_state.candidates)
@@ -307,19 +416,26 @@ with tabs[7]:
         c1,c2 = st.columns(2)
         with c1:
             fig = px.histogram(memories_df, x='memory_type', title='Approved memories by type')
-            fig.update_layout(height=360, paper_bgcolor='#ffffff', plot_bgcolor='#ffffff', font_color='#111827')
+            fig.update_layout(height=360, paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)', font_color='#f1f5f9', title_font_color='#ffffff')
+            fig.update_xaxes(showgrid=True, gridcolor='#1e293b')
+            fig.update_yaxes(showgrid=True, gridcolor='#1e293b')
             st.plotly_chart(fig, use_container_width=True)
         with c2:
             fig = px.histogram(memories_df, x='sensitivity', title='Approved memories by sensitivity')
-            fig.update_layout(height=360, paper_bgcolor='#ffffff', plot_bgcolor='#ffffff', font_color='#111827')
+            fig.update_layout(height=360, paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)', font_color='#f1f5f9', title_font_color='#ffffff')
+            fig.update_xaxes(showgrid=True, gridcolor='#1e293b')
+            fig.update_yaxes(showgrid=True, gridcolor='#1e293b')
             st.plotly_chart(fig, use_container_width=True)
     if not candidates_df.empty:
         fig = px.scatter(candidates_df, x='importance', y='confidence', color='sensitivity', hover_data=['memory_type','project','subject','recommended_action'], title='Candidate memory importance vs confidence')
-        fig.update_layout(height=420, paper_bgcolor='#ffffff', plot_bgcolor='#ffffff', font_color='#111827')
+        fig.update_layout(height=420, paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)', font_color='#f1f5f9', title_font_color='#ffffff')
+        fig.update_xaxes(showgrid=True, gridcolor='#1e293b')
+        fig.update_yaxes(showgrid=True, gridcolor='#1e293b')
         st.plotly_chart(fig, use_container_width=True)
     if memories_df.empty and candidates_df.empty: st.info('Run extraction and approve memories to populate dashboard.')
 
-with tabs[8]:
+# Tab 9: Export Center
+with tabs[9]:
     st.markdown('### Export Center')
     candidates_df = safe_df(st.session_state.candidates)
     memories_df = safe_df(st.session_state.memories)

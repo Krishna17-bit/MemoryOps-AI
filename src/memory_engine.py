@@ -1,9 +1,14 @@
 from __future__ import annotations
+import os
 import re
+import json
 from datetime import datetime, timedelta, timezone
 from typing import Iterable
 from rapidfuzz import fuzz
+from dotenv import load_dotenv
 from src.models import ConflictRecord, MemoryCandidate, MemoryRecord, RetrievalResult
+
+load_dotenv()
 
 EMAIL_RE = re.compile(r'\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b')
 PHONE_RE = re.compile(r'(\+?\d[\d\s\-().]{8,}\d)')
@@ -17,6 +22,22 @@ CONSTRAINT_TERMS = ['do not', "don't", 'never','avoid','must not','constraint']
 TASK_TERMS = ['todo','task','need to','build','fix','add','create','implement']
 TOOL_TERMS = ['tool:', 'created jira','github issue','slack','exported','uploaded']
 UPDATE_TERMS = ['actually','update','updated','changed','change','instead','from','to']
+
+def get_embedding(text: str) -> list[float] | None:
+    api_key = os.getenv("OPENAI_API_KEY")
+    if not api_key:
+        return None
+    try:
+        from openai import OpenAI
+        client = OpenAI(api_key=api_key)
+        resp = client.embeddings.create(
+            input=[text],
+            model="text-embedding-3-small"
+        )
+        return resp.data[0].embedding
+    except Exception as e:
+        print(f"Error generating embedding: {e}")
+        return None
 
 def split_candidate_units(text: str) -> list[str]:
     normalized = text.replace('\r\n','\n').replace('\r','\n')
@@ -93,7 +114,107 @@ def recommended_action(memory_type: str, sensitivity: str, importance: float) ->
     if importance>=0.65: return 'approve_after_review'
     return 'review'
 
+def extract_candidates_llm(text: str, source: str='manual', default_project: str='default') -> list[MemoryCandidate] | None:
+    openai_key = os.getenv("OPENAI_API_KEY")
+    gemini_key = os.getenv("GEMINI_API_KEY")
+    anthropic_key = os.getenv("ANTHROPIC_API_KEY")
+    
+    if not (openai_key or gemini_key or anthropic_key):
+        return None
+        
+    system_prompt = """You are a Memory Governance layer for AI agents. Your job is to extract candidate memories from conversation logs, document notes, tickets, or agent traces.
+For each extracted candidate, output a JSON object with:
+- "text": The memory snippet (e.g. "Client prefers dark mode UI.", "Acme project deadline is December 31.")
+- "memory_type": Must be one of: 'preference', 'project_fact', 'decision', 'constraint', 'deadline', 'task', 'contact', 'sensitive_warning', 'tool_event', 'unknown'
+- "subject": Short subject category (e.g. 'ui_preference', 'deadline', 'budget')
+- "project": Project/workspace name (default to the provided default_project)
+- "importance": Float between 0.0 and 1.0
+- "confidence": Float between 0.0 and 1.0
+- "sensitivity": 'none', 'low', 'medium', or 'high' (high/medium for PII like emails, phones, API keys, passwords, secrets, financial figures, health facts)
+- "sensitivity_reasons": List of reasons for sensitivity (e.g. ['email'], ['financial_amount'], ['api_key'])
+- "extraction_reason": Short reason explaining why this memory was extracted.
+
+Output ONLY a raw JSON list. Do not include markdown code block formatting.
+If no memories are found, return an empty list []."""
+
+    user_content = f"Default Project: {default_project}\nText to analyze:\n{text}"
+    
+    try:
+        if openai_key:
+            from openai import OpenAI
+            client = OpenAI(api_key=openai_key)
+            model = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
+            resp = client.chat.completions.create(
+                model=model,
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_content}
+                ],
+                temperature=0.0
+            )
+            raw_res = resp.choices[0].message.content.strip()
+        elif gemini_key:
+            import google.generativeai as genai
+            genai.configure(api_key=gemini_key)
+            model_name = os.getenv("GEMINI_MODEL", "gemini-1.5-flash")
+            model = genai.GenerativeModel(
+                model_name=model_name,
+                system_instruction=system_prompt
+            )
+            resp = model.generate_content(user_content)
+            raw_res = resp.text.strip()
+        elif anthropic_key:
+            import anthropic
+            client = anthropic.Anthropic(api_key=anthropic_key)
+            model = os.getenv("ANTHROPIC_MODEL", "claude-3-5-sonnet-20241022")
+            resp = client.messages.create(
+                model=model,
+                max_tokens=4000,
+                system=system_prompt,
+                messages=[
+                    {"role": "user", "content": user_content}
+                ],
+                temperature=0.0
+            )
+            raw_res = resp.content[0].text.strip()
+        else:
+            return None
+
+        if raw_res.startswith("```"):
+            lines = raw_res.split("\n")
+            if lines[0].startswith("```"):
+                lines = lines[1:]
+            if lines[-1].startswith("```"):
+                lines = lines[:-1]
+            raw_res = "\n".join(lines).strip()
+            
+        data = json.loads(raw_res)
+        candidates = []
+        for d in data:
+            c = MemoryCandidate(
+                text=d.get("text", ""),
+                source=source,
+                subject=d.get("subject", "general"),
+                project=d.get("project", default_project),
+                memory_type=d.get("memory_type", "unknown"),
+                importance=d.get("importance", 0.5),
+                confidence=d.get("confidence", 0.5),
+                sensitivity=d.get("sensitivity", "none"),
+                sensitivity_reasons=d.get("sensitivity_reasons", []),
+                recommended_action=recommended_action(d.get("memory_type", "unknown"), d.get("sensitivity", "none"), d.get("importance", 0.5)),
+                extraction_reason=d.get("extraction_reason", "LLM Extracted")
+            )
+            candidates.append(c)
+        return candidates
+    except Exception as e:
+        print(f"Error in LLM memory extraction: {e}")
+        return None
+
 def extract_candidates(text: str, source: str='manual', default_project: str='default') -> list[MemoryCandidate]:
+    llm_candidates = extract_candidates_llm(text, source=source, default_project=default_project)
+    if llm_candidates is not None:
+        return llm_candidates
+
     candidates=[]
     for unit in split_candidate_units(text):
         if len(unit)<15: continue
@@ -143,18 +264,69 @@ def candidate_to_memory(candidate: MemoryCandidate, notes: str='') -> MemoryReco
     expires_at=None
     if candidate.importance<0.45 and candidate.sensitivity=='none':
         expires_at=(datetime.now(timezone.utc)+timedelta(days=30)).isoformat()
-    return MemoryRecord(text=candidate.text,subject=candidate.subject,project=candidate.project,memory_type=candidate.memory_type,status='approved',importance=candidate.importance,confidence=candidate.confidence,sensitivity=candidate.sensitivity,sensitivity_reasons=candidate.sensitivity_reasons,source=candidate.source,pinned=candidate.memory_type in {'decision','constraint'} and candidate.sensitivity!='high',expires_at=expires_at,notes=notes)
+        
+    emb = get_embedding(candidate.text)
+    
+    return MemoryRecord(
+        text=candidate.text,
+        subject=candidate.subject,
+        project=candidate.project,
+        memory_type=candidate.memory_type,
+        status='approved',
+        importance=candidate.importance,
+        confidence=candidate.confidence,
+        sensitivity=candidate.sensitivity,
+        sensitivity_reasons=candidate.sensitivity_reasons,
+        source=candidate.source,
+        pinned=candidate.memory_type in {'decision','constraint'} and candidate.sensitivity!='high',
+        expires_at=expires_at,
+        notes=notes,
+        embedding=emb
+    )
 
 def retrieve_memories(query: str, memories: Iterable[MemoryRecord], project: str='All', memory_type: str='All', top_k: int=8) -> list[RetrievalResult]:
     q=query.lower().strip(); results=[]
+    query_emb = get_embedding(query) if query else None
+
+    def cosine_similarity(v1, v2):
+        if not v1 or not v2 or len(v1) != len(v2):
+            return 0.0
+        dot = sum(a*b for a,b in zip(v1, v2))
+        norm1 = sum(a*a for a in v1) ** 0.5
+        norm2 = sum(b*b for b in v2) ** 0.5
+        if norm1 * norm2 == 0:
+            return 0.0
+        return dot / (norm1 * norm2)
+
     for mem in memories:
         if mem.status in {'forgotten','expired','rejected'}: continue
         if project!='All' and mem.project!=project: continue
         if memory_type!='All' and mem.memory_type!=memory_type: continue
-        fuzzy=fuzz.token_set_ratio(q, mem.text.lower())/100.0 if q else 0.0
-        score=(0.55*fuzzy)+(0.20*mem.importance)+(0.10*mem.confidence)+(0.15 if mem.project.lower() in q else 0)+(0.12 if mem.subject.lower() in q else 0)+(0.10 if mem.pinned else 0)
+        
+        if query_emb and mem.embedding:
+            similarity = cosine_similarity(query_emb, mem.embedding)
+            match_reason = f"semantic similarity: {similarity:.3f}"
+        else:
+            similarity = fuzz.token_set_ratio(q, mem.text.lower())/100.0 if q else 0.0
+            match_reason = f"fuzzy match: {similarity:.2f}"
+            
+        score = (0.55*similarity)+(0.20*mem.importance)+(0.10*mem.confidence)+(0.15 if mem.project.lower() in q else 0)+(0.12 if mem.subject.lower() in q else 0)+(0.10 if mem.pinned else 0)
         if q and score<0.22: continue
-        results.append(RetrievalResult(memory_id=mem.memory_id,text=mem.text,subject=mem.subject,project=mem.project,memory_type=mem.memory_type,status=mem.status,importance=mem.importance,confidence=mem.confidence,sensitivity=mem.sensitivity,score=round(min(score,1.0),3),reason=f'fuzzy={fuzzy:.2f}, importance={mem.importance:.2f}, confidence={mem.confidence:.2f}'))
+        
+        detail_reason = f"{match_reason}, importance={mem.importance:.2f}, confidence={mem.confidence:.2f}"
+        results.append(RetrievalResult(
+            memory_id=mem.memory_id,
+            text=mem.text,
+            subject=mem.subject,
+            project=mem.project,
+            memory_type=mem.memory_type,
+            status=mem.status,
+            importance=mem.importance,
+            confidence=mem.confidence,
+            sensitivity=mem.sensitivity,
+            score=round(min(score,1.0),3),
+            reason=detail_reason
+        ))
     return sorted(results, key=lambda r:r.score, reverse=True)[:top_k]
 
 def mark_stale_memories(memories: Iterable[MemoryRecord], stale_after_days: int=60) -> list[MemoryRecord]:

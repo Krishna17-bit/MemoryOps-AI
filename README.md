@@ -23,22 +23,44 @@ MemoryOps AI solves this with structured memory, governance, approval, retrieval
 
 ---
 
-## Core workflow
+## Core workflow & Architecture
 
-```text
-Conversation / document / agent run
-→ candidate memory extraction
-→ memory type classification
-→ importance + confidence scoring
-→ PII/secrets/sensitive-data scan
-→ conflict and duplicate detection
-→ human approval queue
-→ approved memory store
-→ retrieval playground
-→ edit / pin / expire / forget
-→ full audit trail
-→ evaluation lab
-→ export pack
+```mermaid
+graph TD
+    %% Define Styles
+    classDef client fill:#312e81,stroke:#6366f1,stroke-width:2px,color:#ffffff;
+    classDef server fill:#1e1b4b,stroke:#818cf8,stroke-width:2px,color:#ffffff;
+    classDef db fill:#0f172a,stroke:#334155,stroke-width:2px,color:#cbd5e1;
+    classDef ui fill:#311042,stroke:#c084fc,stroke-width:2px,color:#ffffff;
+
+    %% Nodes
+    Agent[AI Agent / Application]:::client
+    API[FastAPI REST Server]:::server
+    DB[(SQLite Storage)]:::db
+    UI[Streamlit Admin Dashboard]:::ui
+    LLM[LLM/Local Heuristics Engine]:::server
+    Embed[OpenAI Embedding Generator]:::server
+
+    %% Flow - Write/Extraction Path
+    Agent -- "1. Upload Chat Logs / Transcripts<br>[POST /api/v1/extract]" --> API
+    API -- "2. Extract and analyze text" --> LLM
+    LLM -- "3. Classify, scan PII, score risks" --> LLM
+    LLM -- "4. Save pending review" --> DB
+    
+    %% Human-in-the-loop Approval Path
+    UI -- "5. Fetch pending queue" --> DB
+    UI -- "6. Approve, Reject, or Edit memories" --> UI
+    UI -- "7. Generate Vector Embeddings" --> Embed
+    Embed -- "8. Save approved record" --> DB
+
+    %% Retrieval Path
+    Agent -- "9. Query Relevant Context<br>[POST /api/v1/memories/retrieve]" --> API
+    API -- "10. Embed Query" --> Embed
+    API -- "11. Cosine similarity & weighted scoring" --> DB
+    DB -- "12. Return Context Prompt Payload" --> Agent
+
+    %% Audits & Policies
+    API -- "13. Log actions & apply decay policies" --> DB
 ```
 
 ---
@@ -107,36 +129,49 @@ MemoryOps AI is designed for AI agencies, SaaS teams, support agents, sales agen
 ## Tech stack
 
 - Python
-- Streamlit
-- SQLite
-- Pandas
-- Pydantic
-- Plotly
-- RapidFuzz
-- LangGraph
+- Streamlit (Dashboard UI)
+- FastAPI (REST API Backend)
+- Uvicorn (ASGI Server)
+- SQLite (Local database and vector store)
+- OpenAI (Semantic vector embeddings & LLM memory extraction)
+- Httpx (SDK client request library)
+- Pandas (Data processing)
+- Pydantic (Data schema models)
+- Plotly (Data charts)
+- RapidFuzz (Local fuzzy matching fallback)
+- LangGraph (Agent pipelines trace)
 - JSON/CSV/ZIP exports
 ---
 
 ## Run locally
 
-### Windows
-
-```powershell
+### 1. Install dependencies & config env
+```bash
+# Set up virtual environment
 python -m venv .venv
-.\.venv\Scripts\activate
+source .venv/bin/activate  # Or .\.venv\Scripts\activate on Windows
+
+# Install packages
 pip install -r requirements.txt
-copy .env.example .env
+
+# Copy environment template
+cp .env.example .env       # Or copy .env.example .env on Windows
+```
+
+### 2. Start the FastAPI REST Server (Port 8000)
+```bash
+uvicorn src.server:app --port 8000 --reload
+```
+Once started, you can explore the interactive API Swagger docs at `http://127.0.0.1:8000/docs`.
+
+### 3. Start the Streamlit Dashboard UI (Port 8501)
+```bash
 streamlit run app.py
 ```
 
-### macOS / Linux
-
+### 4. Run the Agent SDK Integration Demo
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-cp .env.example .env
-streamlit run app.py
+python example_agent_integration.py
 ```
 
 ---

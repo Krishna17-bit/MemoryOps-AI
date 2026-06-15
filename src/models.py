@@ -49,6 +49,7 @@ class MemoryRecord(BaseModel):
     updated_at: str = Field(default_factory=now_iso)
     expires_at: str | None = None
     notes: str = ''
+    embedding: list[float] | None = None
 
 class ConflictRecord(BaseModel):
     conflict_id: str = Field(default_factory=lambda: new_id('conf'))
