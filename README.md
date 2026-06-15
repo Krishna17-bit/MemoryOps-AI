@@ -2,7 +2,7 @@
 
 **MemoryOps AI** is a local-first memory governance layer for AI agents. It helps agents remember the right things, forget the wrong things, detect stale or conflicting memories, protect sensitive data, and expose an auditable memory trail.
 
-This is not another chatbot. It is infrastructure for making AI agents reliable over long-running work.
+This is infrastructure for making AI agents reliable over long-running work.
 
 ---
 
@@ -115,10 +115,6 @@ MemoryOps AI is designed for AI agencies, SaaS teams, support agents, sales agen
 - RapidFuzz
 - LangGraph
 - JSON/CSV/ZIP exports
-- optional AI provider keys
-
-The app works locally without paid API subscriptions.
-
 ---
 
 ## Run locally
@@ -191,20 +187,6 @@ MemoryOps-AI/
 
 ---
 
-## Suggested GitHub repo name
-
-```text
-MemoryOps-AI
-```
-
-## Suggested GitHub description
-
-```text
-Local-first memory governance layer for AI agents with memory extraction, approval queues, conflict detection, privacy scanning, retrieval, forgetting policies, audit logs, evaluation, and export packs.
-```
-
----
-
 ## Roadmap
 
 - FastAPI server mode
@@ -225,9 +207,6 @@ Local-first memory governance layer for AI agents with memory extraction, approv
 ---
 
 ## Safety
-
-- `.env` is ignored by Git.
-- API keys should never be committed.
 - Sensitive memories should require human approval.
 - Local heuristic detection is not a legal/compliance guarantee.
 - Production deployment should use access control, encryption, and retention policies.
